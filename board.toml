@@ -227,13 +227,18 @@ chip_id = "0x8010"
 #     sda, so userdata is sda35, the node /dev/block/by-name already reported.
 #   * That table names userdata as first_lba with last_lba = first_lba - 1, the
 #     grow-to-end marker, so the end comes from the size fastboot reports for the
-#     partition: 0x1A72DFB000 B = 0x1A72DFB 4 KiB sectors = 105.795 GiB.
+#     partition: 0x383DDFB000 B = 0x383DDFB 4 KiB sectors = 224.967 GiB.
 #   * The same table agrees with fastboot's partition-size for all 34 partitions above
 #     userdata, byte for byte, and entries 13 and 24 of gpt_both4.bin are boot_a and
 #     vendor_boot_a, the sde14 and sde25 the 2026-11-12 adb session recorded.
-# first_lba = 0x2A1600 (1 MiB aligned); last_lba = 0x2A1600 + 0x1A72DFB - 1.
+# first_lba = 0x2A1600 (1 MiB aligned); last_lba = 0x2A1600 + 0x383DDFB - 1.
+# Fork note (kkusala123): this fork targets an 8 GB + 256 GB unit (userdata 224.967 GiB),
+# not the 8 GB + 128 GB unit upstream measured. first_lba is unchanged: it was checked
+# against gpt_both0.bin of liuqin_images_OS3.0.7.0.VMYCNXM, where the 34 partitions above
+# userdata match fastboot partition-size byte for byte. last_lba comes from fastboot
+# partition-size:userdata = 0x383DDFB000.
 first_lba = 0x2A1600
-last_lba = 0x1D143FA
+last_lba = 0x3ADF3FA
 lba_bytes = 4096
 # The node the install scripts expect userdata to resolve to: this tablet numbers it
 # 35 (LUN 0 has 35 partitions), where pong numbers it 13.
