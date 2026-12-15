@@ -107,7 +107,11 @@ env:
   UNIXNU_REF: c96b29975645b711dc06bc435c3ad27321ce817c
   # The Homebrew kegs the Tier 3 Intel runner has but does not link.
   LLVM_KEG: /usr/local/opt/llvm@18
-  LLD_KEG: /usr/local/opt/lld
+  # Fork note (kkusala123): the 2026-12 macos-15 image has no lld keg, and brew has
+  # no bottle for it on this Intel runner, so brew install lld compiles LLVM from
+  # source for hours. The llvm@18 keg of the image carries lld-link and ld64.lld, so
+  # the build uses those, beside the llvm@18 clang it already uses.
+  LLD_KEG: /usr/local/opt/llvm@18
   # Outside the workspace: the boot job restores it from the actions cache, and
   # nothing under device/ should ever see a stray compiler cache.
   CCACHE_DIR: /Users/runner/ccache
