@@ -107,13 +107,14 @@ env:
   # ios27 probe: the 2026-11-01 pin predates the xnu-12377 patch fixes; take the ref
   # sheng (iPadOS 27) pins: merged UniXNU #332, 2026-11-29.
   UNIXNU_REF: 47657585ad2b357de7d544e7bd94057d0cef6c13
-  # The Homebrew kegs the Tier 3 Intel runner has but does not link.
-  LLVM_KEG: /usr/local/opt/llvm@18
+  # macos-26 arm64 runner: Homebrew lives under /opt/homebrew (probe of the arm64 runner).
+  # (was the Tier 3 Intel runner's /usr/local/opt/llvm@18 keg.)
+  LLVM_KEG: /opt/homebrew/opt/llvm@18
   # Fork note (kkusala123): the 2026-12 macos-15 image has no lld keg, and brew has
   # no bottle for it on this Intel runner, so brew install lld compiles LLVM from
   # source for hours. The llvm@18 keg of the image carries lld-link and ld64.lld, so
   # the build uses those, beside the llvm@18 clang it already uses.
-  LLD_KEG: /usr/local/opt/llvm@18
+  LLD_KEG: /opt/homebrew/opt/llvm@18
   # Outside the workspace: the boot job restores it from the actions cache, and
   # nothing under device/ should ever see a stray compiler cache.
   CCACHE_DIR: /Users/runner/ccache
@@ -124,7 +125,7 @@ jobs:
     # Rebuilding it costs ~28 minutes and 19 GB of runner disk; when a run is only
     # being redone for the boot side, the artifacts of the earlier one are reused.
     if: inputs.reuse_userdata_run == ''
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 300
     outputs:
       staged: ${{ steps.userland.outputs.staged }}
@@ -487,7 +488,7 @@ jobs:
     needs: userdata
     # A missing userdata image is not a reason to withhold the rest.
     if: always() && !cancelled()
-    runs-on: macos-15-intel
+    runs-on: macos-26
     timeout-minutes: 300
     steps:
       - name: artifact password
@@ -554,6 +555,10 @@ jobs:
           # installs them: the image's own copies are used, and the llvm keg is put
           # on PATH rather than linked.
           brew install dtc lzfse mtools nasm acpica
+          # ios27 probe on the arm64 macos-26 runner: the llvm@18 keg may not be preinstalled.
+          if [ ! -x "${LLVM_KEG}/bin/clang" ]; then
+            brew install llvm@18
+          fi
           # The macos-15 image of 2026-08 no longer carries the lld keg; the formula
           # links to /usr/local/opt/lld, which is LLD_KEG.
           if [ ! -x "${LLD_KEG}/bin/lld-link" ]; then
