@@ -69,7 +69,7 @@ jobs:
           # A run that reused an earlier userdata image holds only the boot side:
           # the 19 GB is in the run that built it.
           if [ -n "${{ inputs.userdata_run_id }}" ]; then
-            gh run download "${{ inputs.userdata_run_id }}" -R "${{ github.repository }}" -n liuqin-userdata -n volume-layout -D in/userdata
+            gh run download "${{ inputs.userdata_run_id }}" -R "${{ github.repository }}" -n liuqin-userdata -D in/userdata
           fi
           find in -type f -printf '%12s %p\n' | sort -rn
           df -h /
