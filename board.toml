@@ -4,23 +4,23 @@ schema_version = 2
 name = "liuqin"
 soc = "SM8475"
 soc_source = "sm8475"
-# The 22H374 profile ships in this repository at os-profiles/ and is installed into the
-# UniXNU checkout before resolving (scripts/install-device-profile.py), because
-# UniXNU/profiles/os/ has no 18.x profile yet.
-os_profile = "ipados-18.7.10-22H374"
+# iPadOS 27 probe branch: the ipados-27.0.1-24A446 profile ships in UniXNU/profiles/os/, so no
+# device profile is installed. The kernel section still carries the Darwin 24 pong stack: this
+# branch is the first probe of that stack against the 27 profile.
+os_profile = "ipados-27.0.1-24A446"
 description = "Xiaomi Pad 6 Pro (liuqin): UniXNU first boot on the SM8475 pong stack"
 kit = "liuqin"
 
-# iPadOS 18.7.10 restore selected from the matching J171 BuildIdentity.
+# iPadOS 27.0.1 restore selected by the ipados-27.0.1-24A446 profile (iPad17,3 BuildIdentity).
 [ipsw]
-url = "https://updates.cdn-apple.com/2026WinterFCS/fullrestores/140-97955/A3F72236-89AD-47C5-8394-5E824079C175/iPad_10.2_18.7.10_22H374_Restore.ipsw"
-product = "iPad7,11"
-version = "18.7.10"
-build = "22H374"
-device_class = "j171ap"
-chip_id = 0x8010
-board_id = 0x1c
-fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemOS", "Cryptex1,SystemTrustCache", "Cryptex1,AppOS", "Cryptex1,AppTrustCache", "OS"]
+url = "https://updates.cdn-apple.com/2026FallFCS/6074e110-d48d-40c2-b0e8-b611520941a3/iPad17,1,iPad17,2,iPad17,3,iPad17,4_27.0.1_24A446_Restore.ipsw"
+product = "iPad17,3"
+version = "27.0.1"
+build = "24A446"
+device_class = "j820ap"
+chip_id = 0x8142
+board_id = 12
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache"]
 
 [components]
 # liuqin is SM8475 like pong: PongPlatform24 is used as the shared SM8475 implementation
@@ -35,7 +35,7 @@ source = "device:dts/liuqin.dts"
 include_dirs = ["soc:dts"]
 
 [kernel]
-defconfig = "liuqin_ipados18_defconfig"
+defconfig = "liuqin_ipados27_defconfig"
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8475.config", "os:configs/ipados.config"]
 patch_series = ["device:migration/format2/arch-darwin24.series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu-ipados18/series"]
 # Explicitly empty: an array here replaces the arch profile's list, and its
@@ -120,7 +120,7 @@ LIUQIN_INITRD_DISK_ENABLED = "1" # Set 0 to isolate SEC/HOB without the disk DXE
 
 [payload]
 # The boot menu entry the firmware's DarwinBoot lists first, and the volume label of payload.img.
-title = "liuqin iPadOS 18.7.10"
+title = "liuqin iPadOS 27.0.1"
 volume = "UNIXNU"
 # Draw the kernel panic text on the framebuffer. Off, because the payload step
 # can only install that screen with scripts/patch-xnu-entry-probe.py, and the
@@ -188,7 +188,7 @@ kernel_args = [
   "liuqin_touch_log=8",
   "pong_buttons=1",
   "pong_init_path=/pong/init",
-  "pong_build=ipados18-22H374",
+  "pong_build=ipados27-24A446",
   "pong_adreno_start=1",
   "pong_metal=1",
   "pong_gpu_scanout=1",
@@ -215,8 +215,8 @@ owned_memory_size = "0x100000000"
 packed_data_ramdisk = false
 # The seed is not stored in any repository: scripts/package.sh takes it from UNIXNU_UNIQUE_CHIP_ID.
 unique_chip_id = "required"
-# The J171 BuildIdentity's chip ID, the same value [ipsw] carries.
-chip_id = "0x8010"
+# The iPad17,3 BuildIdentity's chip ID, the same value [ipsw] carries.
+chip_id = "0x8142"
 
 [userdata]
 # The userdata partition this board installs into, in 4 KiB sectors: the geometry
@@ -253,7 +253,7 @@ device = "/dev/block/sda35"
 unixnu = "../UniXNU"
 
 [package.defconfig]
-"ipados-18.7.10-22H374" = "liuqin_ipados18_defconfig"
+"ipados-27.0.1-24A446" = "liuqin_ipados27_defconfig"
 
 [bootimg]
 # Compiled by scripts/build-pong-hardware-dtb.py at the firmware preflight step, relative to the
