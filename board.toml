@@ -37,7 +37,7 @@ include_dirs = ["soc:dts"]
 [kernel]
 defconfig = "liuqin_ipados27_defconfig"
 config_fragments = ["arch:configs/common.config", "soc:configs/sm8475.config", "os:configs/ipados.config"]
-patch_series = ["device:migration/format2/arch-darwin24.series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu-ipados18/series"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu-ipados18/series"]
 # Explicitly empty: an array here replaces the arch profile's list, and its
 # archive builders produce the BCM2837 providers, not this board's aggregate.
 archives = []
