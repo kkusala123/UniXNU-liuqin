@@ -776,7 +776,10 @@ jobs:
         run: |
           set -euo pipefail
           export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-          command -v ccache >/dev/null || brew install ccache
+          # Fork note (kkusala123): brew install ccache needs cmake, which has no bottle
+          # on this Intel runner; the source build ran past the 300 minute job limit.
+          # The kernel build runs uncached instead.
+          command -v ccache >/dev/null || echo "ccache not installed: the kernel build runs uncached"
 
           # The kit recipe does not set CC, so makedefs/MakeInc.cmd picks the
           # compiler itself:
@@ -980,6 +983,7 @@ jobs:
         # Runs even when package failed: a compile error is exactly the case this
         # cache is for.
         if: always()
+        continue-on-error: true
         run: |
           set -euo pipefail
           # Every ccache invocation truncates CCACHE_LOGFILE when it opens it, so
