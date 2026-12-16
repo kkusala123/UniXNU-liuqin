@@ -1,0 +1,25 @@
+name: restore volume layout
+
+# Fork note (kkusala123): the volume-layout artifact of the run that built the
+# userdata image expired before the kernel build finished. This uploads the same
+# ci-volume-layout.json under the artifact name package.yml downloads, so package
+# can be run with reuse_userdata_run pointing at this run.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Upload the layout
+        uses: actions/upload-artifact@v4
+        with:
+          name: volume-layout
+          path: ci/volume-layout.json
+          retention-days: 7
+          if-no-files-found: error
