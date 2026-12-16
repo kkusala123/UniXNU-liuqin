@@ -551,7 +551,21 @@ jobs:
           # cmake, ninja and llvm have no bottle on this Tier 3 runner, so nothing
           # installs them: the image's own copies are used, and the llvm keg is put
           # on PATH rather than linked.
-          brew install dtc lzfse mtools nasm acpica
+          # Fork note (kkusala123): Homebrew builds no bottles for Intel macOS any more.
+          # dtc drags in a libyaml upgrade and mtools has no bottle at all, so the plain
+          # install builds both from source and fetches tarballs from ftp.gnu.org, which
+          # times out here. Install the bottled formulae, pour dtc without its
+          # dependencies (the image already has libyaml) and build mtools from a mirror.
+          brew install lzfse nasm acpica
+          brew install --ignore-dependencies dtc
+          if ! command -v mformat >/dev/null; then
+            curl -fsSL --retry 3 --connect-timeout 20 -o "${RUNNER_TEMP}/mtools.tar.gz" \
+              https://mirrors.tuna.tsinghua.edu.cn/gnu/mtools/mtools-4.0.50.tar.gz \
+              || curl -fsSL --retry 3 --connect-timeout 20 -o "${RUNNER_TEMP}/mtools.tar.gz" \
+              https://mirror.fcix.net/gnu/mtools/mtools-4.0.50.tar.gz
+            tar -xzf "${RUNNER_TEMP}/mtools.tar.gz" -C "${RUNNER_TEMP}"
+            ( cd "${RUNNER_TEMP}/mtools-4.0.50" && ./configure --prefix=/usr/local && make -j"$(sysctl -n hw.ncpu)" && make install )
+          fi
           # The macos-15 image of 2026-08 no longer carries the lld keg; the formula
           # links to /usr/local/opt/lld, which is LLD_KEG.
           if [ ! -x "${LLD_KEG}/bin/lld-link" ]; then
