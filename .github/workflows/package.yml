@@ -959,3 +959,345 @@ jobs:
           wb = mod.compile_wifi_bootstrap(out, dev).read_bytes()
           ui = mod.compile_ui(out, dev).read_bytes()
           def fmt(name, data):
+              rows = [','.join(str(b) for b in data[i:i+24]) for i in range(0, len(data), 24)]
+              return f'static const uint8_t {name}[{len(data)}] = {{\n' + ',\n'.join(rows) + '\n};\n'
+          hdr = Path('drivers/PongPower/PongBootOverlayData.h')
+          hdr.write_text('/* Generated during CI package job; do not commit. */\n' +
+                         fmt('kPongOverlayWifiBootstrap', wb) +
+                         fmt('kPongOverlayUiDylib', ui))
+          print(f'generated {hdr}: wifi-bootstrap={len(wb)} B, libpong-ui18.dylib={len(ui)} B')
+          PY
+          # macos-15-intel has 4 vCPUs; -j 3 left one of them idle for the whole
+          # compile. Ask the machine instead of guessing, and say so in the log.
+          jobs="$(sysctl -n hw.ncpu)"
+          echo "make -j${jobs}"
+          args=(--os "${OS_PROFILE}" --uefi ../uefi-liuqin -j "${jobs}" --unique-chip-id "${UNIXNU_UNIQUE_CHIP_ID}")
+          # Without an original kernelcache the kernel step stages the native
+          # build as kernel.macho, which is the bootable one. With prelink it
+          # prelinks the extracted 22H374 kernelcache instead.
+          if [ "${PRELINK:-false}" != 'true' ]; then
+            args+=(--skip-prelink)
+          fi
+          ./scripts/package.sh "${args[@]}"
+      - name: ccache statistics
+        # Runs even when package failed: a compile error is exactly the case this
+        # cache is for.
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          # Every ccache invocation truncates CCACHE_LOGFILE when it opens it, so
+          # the previous version of this step read the file its own first command
+          # had just emptied and reported "stored 0" no matter what the build did.
+          # Copy first, ask questions later.
+          log="${CCACHE_LOGFILE:-${RUNNER_TEMP}/ccache.log}"
+          runlog="${RUNNER_TEMP}/ccache-run.log"
+          if [ -f "$log" ]; then
+            cp "$log" "$runlog"
+            echo "captured $(wc -l < "$runlog") log lines from the last compile"
+          else
+            echo "no ccache log at ${log}"
+          fi
+          # A shim that never fires looks identical to a slow build, so say it
+          # out loud. "Cacheable calls" is how many compiles ccache was actually
+          # asked to do; zero means the Makefiles bypassed PATH and the cache is
+          # dead weight rather than a silent no-op.
+          ccache --show-stats -v || true
+          calls="$(ccache --show-stats | awk '/^Cacheable calls:/ {print $3; exit}')"
+          echo "cacheable calls: ${calls:-unknown}"
+          echo "cache size: $(du -sh "${CCACHE_DIR}" 2>/dev/null | cut -f1 || echo none)"
+          echo "CCACHE_LOGFILE=${CCACHE_LOGFILE:-unset}"
+          ccache -p 2>/dev/null | grep -E 'read_only|temporary_dir|cache_dir|log_file|max_size|limit_multiple|compiler_check|sloppiness' | head -12 || true
+          ls -ld "${CCACHE_DIR}" "${CCACHE_DIR}/tmp" 2>&1 | head -3 || true
+          if [ -s "$runlog" ]; then
+            echo "ccache decisions in the last compile:"
+            grep -o 'Result: [a-z_]*' "$runlog" | sort | uniq -c | sort -rn | head -8 || true
+            stored="$(grep -c 'Result: stored' "$runlog" || true)"
+            echo "results stored: ${stored:-0}"
+            if [ "${stored:-0}" = "0" ]; then
+              echo "::warning::ccache stored nothing in the last compile; check the reason below"
+            fi
+            # 775 misses with 0 stores is not tuning, it is a refusal, and the
+            # reason is written in the log ("Could not ...", "Failed to ...").
+            grep -oE '(Could not|Failed to|Not storing|not storable|disable)[^\n]{0,140}' "$runlog" | sort | uniq -c | sort -rn | head -8 || true
+            tail -n 30 "$runlog" | cut -c1-200 || true
+          else
+            ccache --show-log-stats 2>&1 | head -30 || true
+          fi
+          if [ "${calls:-0}" = "0" ]; then
+            echo "::warning::ccache saw no compiles: CC did not reach ccache, so the cache cannot help"
+          fi
+      - name: ccache save
+        # Saves even when package failed: a compile error 700 files in still
+        # leaves 700 usable objects, and keeping them is what makes the retry
+        # incremental instead of another full build.
+        if: always() && steps.ccache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ env.UNIXNU_REF }}-${{ github.run_id }}
+      - name: check the kernel the payload step patches
+        run: |
+          set -euo pipefail
+          # board.toml sets [payload] panic_screen, so the payload step runs
+          # patch-xnu-entry-probe.py --panic-screen on this kernel, and that
+          # script refuses a kernel whose entry point, _start_first_cpu, _panic,
+          # _vinfo or zero-fill cave do not match its sites. Ask here, where the
+          # linked kernel exists, rather than at the end of the payload and boot
+          # steps. With panic_screen false the payload step never calls the
+          # script, so the check says so and passes.
+          python3 device/scripts/check-liuqin-kernel-probe.py \
+            "UniXNU/out/${BOARD}/${OS_PROFILE}/${CONFIG}/kernel/kernel.macho" \
+            --board device/board.toml
+      - name: stock Cape SoC DTB
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_PASSWORD: ${{ secrets.LIUQIN_ARTIFACT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # The DTB the stock ABL selects by msm-id, from the build on the tablet
+          # (uefi-liuqin release, AES-256 7z). The hardware DTB release appends to
+          # its kernel slot describes the board for the ADT and is not one the ABL
+          # accepts.
+          gh release download "${STOCK_RELEASE}" -R "${STOCK_REPO}" -p '*.7z' -D "${RUNNER_TEMP}/stock-dl"
+          7zz x -y "-p${ARTIFACT_PASSWORD}" "-o${RUNNER_TEMP}/stock" "${RUNNER_TEMP}"/stock-dl/*.7z > /dev/null
+          python3 - "${RUNNER_TEMP}/stock" <<'EOF'
+          import hashlib, json, sys
+          from pathlib import Path
+          d = Path(sys.argv[1])
+          m = json.loads((d / "stock-manifest.json").read_text())
+          for name, want in m["files"].items():
+              got = hashlib.sha256((d / name).read_bytes()).hexdigest()
+              assert got == want["sha256"], f"{name}: {got} != {want['sha256']}"
+          print(f"stock {m['build']}: {', '.join(m['files'])} verified")
+          EOF
+      - name: boot image for the firmware
+        env:
+          UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID }}
+        run: |
+          set -euo pipefail
+          # `release` writes the document's artifacts: boot/boot.img with the raw
+          # payload in its ramdisk slot, and an ADT from the shared converter.
+          # A local run goes two steps further, and this repeats both with the
+          # same parameters, so the images match a local build:
+          #
+          #   ADT        scripts/make-pong-adt-ipados18.py at 12 GiB of DRAM, a
+          #              4 GiB DarwinBoot window and one CPU. The shared converter
+          #              writes root, chosen and the configured nodes but drops
+          #              the pong,* properties the kernel reads from /arm-io.
+          #   container  Android boot v4 with an empty kernel slot and the payload
+          #              in the PONGFAT1 envelope PongBootMemoryDxe publishes.
+          # Patch the prelinked kernel and payload image for liuqin 8-core boot:
+          #   1. Disable AppleARMCPU matching (<string>cpu</string> -> <string>xpu</string>)
+          #      so PongArmCpu claims the 8-core cluster without stalling at boot.
+          #   2. NOP _PE_create_console's verbose gate so boot logs always display on screen.
+          #   3. Set UEFI boot menu timeout = 0 for immediate auto-boot.
+          python3 - "UniXNU/out/${BOARD}/${OS_PROFILE}/${CONFIG}" <<'PY'
+          import struct, sys
+          from pathlib import Path
+
+          work = Path(sys.argv[1])
+          old_cpu = (b'<key>AppleARMCPU</key><dict><key>IOClass</key>'
+                     b'<string>AppleARMCPU</string><key>IOProviderClass</key>'
+                     b'<string>IOPlatformDevice</string><key>IONameMatch</key>'
+                     b'<string>cpu</string>')
+          new_cpu = old_cpu[:-len(b'<string>cpu</string>')] + b'<string>xpu</string>'
+          assert len(old_cpu) == len(new_cpu)
+
+          # Locate _PE_create_console+0x1ac (cbz w0, ...) inside kernel.macho via Mach-O symtab.
+          km_path = work / 'kernel/kernel.macho'
+          km = bytearray(km_path.read_bytes())
+          ncmds = struct.unpack_from('<I', km, 16)[0]
+          off = 32
+          segs = []
+          symtab = None
+          for _ in range(ncmds):
+              cmd, sz = struct.unpack_from('<II', km, off)
+              if cmd == 0x19:
+                  vmaddr, vmsize, fileoff, filesize = struct.unpack_from('<QQQQ', km, off + 24)
+                  segs.append((vmaddr, vmsize, fileoff, filesize))
+              elif cmd == 2:
+                  symtab = struct.unpack_from('<4I', km, off + 8)
+              off += sz
+          if symtab is None:
+              raise SystemExit('kernel.macho: LC_SYMTAB missing')
+          symoff, nsyms, stroff, strsize = symtab
+          pe_va = None
+          for i in range(nsyms):
+              strx, _t, _s, _d, nval = struct.unpack_from('<IBBHQ', km, symoff + i * 16)
+              if strx < strsize:
+                  end = km.find(b'\x00', stroff + strx)
+                  if km[stroff + strx:end] == b'_PE_create_console':
+                      pe_va = nval
+                      break
+          if pe_va is None:
+              raise SystemExit('kernel.macho: _PE_create_console symbol not found')
+          pe_fo = None
+          for vm, _vs, fo, fs in segs:
+              if vm <= pe_va < vm + fs:
+                  pe_fo = fo + (pe_va - vm)
+                  break
+          if pe_fo is None:
+              raise SystemExit(f'kernel.macho: _PE_create_console va {pe_va:#x} unmapped')
+          cbz_fo = pe_fo + 0x1ac
+          if struct.unpack_from('<I', km, cbz_fo)[0] != 0x340002c0:
+              raise SystemExit(f'kernel.macho: unexpected insn at _PE_create_console+0x1ac: {struct.unpack_from("<I", km, cbz_fo)[0]:#010x}')
+          orig_hdr = bytes(km[:4096])
+
+          for rel in ('kernel/kernel.macho', 'payload/payload.img'):
+              p = work / rel
+              b = bytearray(p.read_bytes())
+              n = b.count(old_cpu)
+              if n == 1:
+                  idx = b.index(old_cpu)
+                  b[idx:idx + len(old_cpu)] = new_cpu
+              elif n != 0:
+                  raise SystemExit(f'{rel}: expected 0 or 1 AppleARMCPU cpu match, found {n}')
+              kbase = 0 if rel == 'kernel/kernel.macho' else b.find(orig_hdr)
+              if kbase < 0:
+                  raise SystemExit(f'{rel}: kernel.macho header not found')
+              if struct.unpack_from('<I', b, kbase + cbz_fo)[0] != 0x340002c0:
+                  raise SystemExit(f'{rel}: _PE_create_console+0x1ac mismatch')
+              struct.pack_into('<I', b, kbase + cbz_fo, 0xd503201f)
+              p.write_bytes(b)
+              print(f'patched AppleARMCPU (matches={n}) and _PE_create_console verbose NOP in {rel}')
+
+          import json
+          layout = json.loads(Path('ci-volume-layout.json').read_text())
+          km_bytes = (work / 'kernel/kernel.macho').read_bytes()
+          for vol in ('systemos', 'data'):
+              u = layout[vol]['uuid'].encode('ascii')
+              if u not in km_bytes:
+                  raise SystemExit(f'kernel.macho missing expected {vol} UUID {u.decode()} (stale ccache?)')
+          print('verified kernel.macho embeds matching SystemOS and Data UUIDs')
+
+          payload = work / 'payload/payload.img'
+          pb = payload.read_bytes()
+          old_to = b'[boot]\ntimeout = 3\n'
+          new_to = b'[boot]\ntimeout = 0\n'
+          n_to = pb.count(old_to)
+          if n_to != 1:
+              raise SystemExit(f'payload.img: expected 1 unixnu.toml timeout=3, found {n_to}')
+          payload.write_bytes(pb.replace(old_to, new_to, 1))
+          print('patched unixnu.toml timeout=0 in payload/payload.img')
+          PY
+          python3 device/scripts/finalize-pong-adt.py \
+            --work-dir "UniXNU/out/${BOARD}/${OS_PROFILE}/${CONFIG}" \
+            --uefi uefi-liuqin \
+            --board "${BOARD}" \
+            --cpus 8 \
+            --abl-dtb "${RUNNER_TEMP}/stock/liuqin-cape.dtb" \
+            --unique-chip-id "${UNIXNU_UNIQUE_CHIP_ID}" \
+            --ufs-probe \
+            --volume-layout ci-volume-layout.json
+      - name: check the products
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, struct, zlib
+          from pathlib import Path
+          board = os.environ['BOARD']
+          root = Path('UniXNU/out') / board
+          image_name = '%s-xnu-initial.img' % board
+          wanted = ('boot/boot.img', 'boot/' + image_name, 'payload/payload.img',
+                    'kernel/kernel.macho', 'package.manifest.json', 'boot/pong-boot.json',
+                    'payload/pong-boot-manifest.json')
+          found = {}
+          for name in wanted:
+              paths = sorted(root.rglob(name))
+              if len(paths) != 1:
+                  raise SystemExit('%s: expected one file, found %s' % (name, paths))
+              found[name] = paths[0]
+              data = paths[0].read_bytes()
+              print('%-38s %12d bytes  sha256 %s' % (name, len(data), hashlib.sha256(data).hexdigest()[:16]))
+          report = json.loads(found['boot/pong-boot.json'].read_text())
+          # The RAM-only image: Android boot v4, the firmware in the kernel slot
+          # (gzip BootShim + FD, then the stock Cape SoC DTB), the payload in a
+          # PONGFAT1 envelope, an empty signature area.
+          image = found['boot/' + image_name].read_bytes()
+          header = image[:4096]
+          if header[:8] != b'ANDROID!' or struct.unpack_from('<I', header, 40)[0] != 4:
+              raise SystemExit('%s is not an Android boot v4 container' % image_name)
+          kernel_bytes, ramdisk_bytes = struct.unpack_from('<2I', header, 8)
+          if struct.unpack_from('<I', header, 20)[0] != 1584:
+              raise SystemExit('the header size is not 1584')
+          kernel = image[4096:4096 + kernel_bytes]
+          unpacker = zlib.decompressobj(31)
+          firmware = unpacker.decompress(kernel)
+          if not unpacker.eof or firmware[56:60] != b'ARM\x64':
+              raise SystemExit('the kernel slot is not gzip(BootShim + FD)')
+          dtb = unpacker.unused_data
+          cape = Path(os.environ['RUNNER_TEMP'], 'stock', 'liuqin-cape.dtb').read_bytes()
+          if dtb != cape:
+              raise SystemExit('the DTB after the firmware is not the stock Cape SoC DTB')
+          ramdisk_at = 4096 + -(-kernel_bytes // 4096) * 4096
+          if image[ramdisk_at:ramdisk_at + 8] != b'PONGFAT1':
+              raise SystemExit('the ramdisk does not begin with the PONGFAT1 envelope')
+          if any(image[-4096:]):
+              raise SystemExit('the signature area is not empty')
+          # The ABL puts the vendor ramdisk of vendor_boot (21.7 MiB on
+          # V14.0.9.0.TMYCNXM) in front of this one; PongBootMemoryDxe scans at most
+          # 128 MiB of the joined initrd.
+          vendor_ramdisk = 22758937
+          if ramdisk_bytes + vendor_ramdisk + 4096 > 128 * 1024 * 1024:
+              raise SystemExit('the initrd would be %d bytes with the vendor ramdisk, over the firmware limit'
+                               % (ramdisk_bytes + vendor_ramdisk))
+          spec = found['boot/boot.img'].read_bytes()
+          if spec[4096:4104] == b'PONGFAT1':
+              raise SystemExit('boot.img should be the spec image, not the bootable one')
+          parameters = report['parameters']
+          if parameters['dram_size'] != '0x200000000' or parameters['window_size'] != '0x100000000' or parameters['cpus'] != 8:
+              raise SystemExit('the ADT parameters are not the liuqin ones: %r' % (parameters,))
+          package = json.loads(found['package.manifest.json'].read_text())
+          print('firmware', len(firmware), 'bytes; Cape DTB', len(dtb), 'bytes; initrd', ramdisk_bytes, 'bytes')
+          print('kernel command line', package['kernel_command_line_bytes'], 'bytes')
+          print('ADT', report['adt_bytes'], 'bytes, args', report['boot_args'][:64], '...')
+          if report.get('hardware_tested') is not True:
+              print('note: no device has run this boot image')
+          PY
+      - name: collect the products
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p products
+          # The artifacts are the files themselves, not the whole output root: the
+          # build tree under it holds objects and linked sources.
+          if [ -d UniXNU/out ]; then
+            find UniXNU/out \( -path '*/boot/*' -o -path '*/payload/*.img' \
+              -o -path '*/payload/*.json' -o -path '*/kernel/*' \
+              -o -name 'package.manifest.json' -o -name '*.log' \) \
+              | while read -r f; do
+                  mkdir -p "products/$(dirname "$f")"
+                  cp -f "$f" "products/$f"
+                done
+          fi
+          # The kit's Darwin 24 build writes its log and result beside its tree.
+          mkdir -p products/device-build
+          for f in build-*.log PONG_BUILD_RESULT.json; do
+            [ -f "$f" ] && cp -f "$f" products/device-build/ || true
+          done
+          [ -f ci-volume-layout.json ] && cp -f ci-volume-layout.json products/ || true
+          [ -f device/local.toml ] && cp -f device/local.toml products/local.toml || true
+          du -sh products
+          find products -type f | head -n 40
+      - name: encrypt the products
+        if: always()
+        env:
+          ARTIFACT_PASSWORD: ${{ secrets.LIUQIN_ARTIFACT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p upload
+          if [ -d products ] && [ -n "$(find products -type f | head -1)" ]; then
+            ( cd products && find . -type f -exec shasum -a 256 {} + > SHA256SUMS )
+            ( cd products && 7zz a -t7z -mx=1 -mhe=on "-p${ARTIFACT_PASSWORD}" ../upload/liuqin-package.7z . > /dev/null )
+            7zz t "-p${ARTIFACT_PASSWORD}" upload/liuqin-package.7z | tail -3
+            rm -rf products
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: liuqin-package
+          retention-days: 3
+          if-no-files-found: warn
+          compression-level: 0
+          path: upload/
