@@ -60,7 +60,7 @@ on:
       os:
         description: "OS profile of the images"
         type: choice
-        options: ["ipados-18.7.10-22H374"]
+        options: ["ipados-27.0.1-24A446", "ipados-18.7.10-22H374"]
         default: "ipados-18.7.10-22H374"
       prelink:
         description: "Prelink the original 22H374 kernelcache into kernel.macho"
@@ -94,7 +94,7 @@ concurrency:
 env:
   # A push carries no inputs context at all, so each value a step reads is copied
   # here once and read from the environment.
-  OS_PROFILE: ${{ inputs.os || 'ipados-18.7.10-22H374' }}
+  OS_PROFILE: ${{ inputs.os || 'ipados-27.0.1-24A446' }}
   IPSW_URL: ${{ inputs.ipsw_url }}
   IPSW_SHA256: ${{ inputs.ipsw_sha256 }}
   PRELINK: ${{ inputs.prelink }}
