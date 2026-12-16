@@ -26,9 +26,12 @@ def head(directory):
 
 def install_profile(unixnu, profile):
     source = ROOT / 'os-profiles' / profile
-    if not source.is_dir():
-        raise SystemExit(f'{source} missing: board.os_profile names a profile this repository must carry')
     target = unixnu / 'profiles/os' / profile
+    if not source.is_dir():
+        if (target / 'profile.toml').is_file():
+            # The profile ships in UniXNU itself (the iPadOS 27 branch): nothing to install.
+            return target
+        raise SystemExit(f'{source} missing: board.os_profile names a profile this repository must carry')
     for path in sorted(source.rglob('*')):
         if not path.is_file():
             continue
