@@ -104,7 +104,9 @@ env:
   STOCK_RELEASE: stock-V14.0.9.0.TMYCNXM
   # Pinned: `release`, its steps and this repository's scripts/package.sh are one
   # interface. Move both together.
-  UNIXNU_REF: c96b29975645b711dc06bc435c3ad27321ce817c
+  # ios27 probe: the 2026-11-01 pin predates the xnu-12377 patch fixes; take the ref
+  # sheng (iPadOS 27) pins: merged UniXNU #332, 2026-11-29.
+  UNIXNU_REF: 47657585ad2b357de7d544e7bd94057d0cef6c13
   # The Homebrew kegs the Tier 3 Intel runner has but does not link.
   LLVM_KEG: /usr/local/opt/llvm@18
   # Fork note (kkusala123): the 2026-12 macos-15 image has no lld keg, and brew has
